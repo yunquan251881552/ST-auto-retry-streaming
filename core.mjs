@@ -1,3 +1,4 @@
+// Modified in the streaming fork to support live SSE with pre-output retries.
 export const RETRY_MODES = Object.freeze({
     DISABLED: 'disabled',
     SPECIFIC: 'specific',
@@ -399,13 +400,56 @@ function createAttempt(originalFetch, input, init) {
     };
 }
 
+// Only retry before handing the original stream to SillyTavern.
+async function inspectStreamStart(copy) {
+    if (!copy.body) return { outcome: RESPONSE_OUTCOMES.EMPTY };
+    const reader = copy.body.getReader();
+    const decoder = new TextDecoder();
+    let pending = '';
+    let prefix = '';
+    try {
+        while (true) {
+            const { value, done } = await reader.read();
+            pending += decoder.decode(value, { stream: !done });
+            if (done) return analyzeEventStream(prefix + pending);
+            // Preserve a trailing CR until we know whether it belongs to CRLF.
+            const boundary = /(?:\r\n|\r(?!\n)|\n)(?:\r\n|\r(?![\n]|$)|\n)/;
+            let match;
+            while ((match = boundary.exec(pending))) {
+                const block = pending.slice(0, match.index);
+                const end = match.index + match[0].length;
+                prefix += pending.slice(0, end);
+                pending = pending.slice(end);
+                const result = analyzeEventStream(block);
+                if (result.outcome === RESPONSE_OUTCOMES.ERROR || result.outcome === RESPONSE_OUTCOMES.OK) {
+                    return result;
+                }
+                const data = block.split(/\r\n?|\n/).filter(line => line.startsWith('data:'))
+                    .map(line => line.slice(5).trimStart()).join('\n').trim();
+                if (data === '[DONE]') return analyzeEventStream(prefix);
+                if (!data) continue;
+                let payload;
+                try { payload = JSON.parse(data); } catch { continue; }
+                const delta = payload?.choices?.[0]?.delta ?? payload?.delta;
+                if ([delta?.reasoning_content, delta?.reasoning, delta?.thinking].some(hasMeaningfulContent)) {
+                    return { outcome: RESPONSE_OUTCOMES.OK };
+                }
+            }
+        }
+    } finally {
+        // Awaiting cancellation of one tee branch can block until the other finishes.
+        void reader.cancel().catch(() => {});
+        reader.releaseLock();
+    }
+}
+
 async function inspectSuccessfulResponse(response, expectsStream) {
     const contentType = response.headers.get('content-type')?.toLowerCase() ?? '';
     const isEventStream = expectsStream || contentType.includes('text/event-stream');
     const copy = response.clone();
 
     if (isEventStream) {
-        return analyzeEventStream(await copy.text());
+        return inspectStreamStart(copy);
     }
 
     const text = await copy.text();

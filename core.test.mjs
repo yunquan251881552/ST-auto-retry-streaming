@@ -1,3 +1,4 @@
+// Modified in the streaming fork to support live SSE with pre-output retries.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -299,4 +300,30 @@ test('specific mode extracts retryable codes from nested and serialized upstream
         analyzeJsonPayload({ error: { details: [{ message: 'RESOURCE_EXHAUSTED' }] } }),
         { outcome: RESPONSE_OUTCOMES.ERROR, status: 429 },
     );
+});
+for (const key of ['content', 'reasoning_content']) {
+    test('live ' + key + ' before EOF, no replay on late failure', { timeout: 2500 }, async () => {
+        let controller;
+        const source = new ReadableStream({ start(c) { controller = c; } });
+        const original = makeSequenceFetch([streamResponse(source)]);
+        const wrapped = createRetryingFetch(original, {
+            getSettings: () => settings(RETRY_MODES.ALL), limiter: instantLimiter,
+        });
+        const request = wrapped(endpoint, { method: 'POST', body: '{"stream":true}' });
+        const first = ': ping\r\n\r\ndata: {"choices":[{"delta":{"role":"assistant"}}]}\r\n\r\ndata: {"choices":[{"delta":{"' + key + '":"你好"}}]}\r\n\r\n';
+        for (const b of new TextEncoder().encode(first)) controller.enqueue(Uint8Array.of(b));
+        const response = await request;
+        const tail = 'data: {"error":{"code":503}}\n\n';
+        controller.enqueue(new TextEncoder().encode(tail));
+        controller.close();
+        assert.equal(await response.text(), first + tail);
+        assert.equal(original.calls.length, 1);
+    });
+}
+test('retry early SSE error without waiting for upstream close', {timeout:2500}, async () => {
+    const stream = new ReadableStream({start(c){ c.enqueue(new TextEncoder().encode('data: {"error":{"code":503}}\n\n')); }});
+    const original = makeSequenceFetch([streamResponse(stream), streamResponse('data: {"choices":[{"delta":{"content":"ok"}}]}\n\n')]);
+    const wrapped = createRetryingFetch(original, {getSettings:()=>settings(RETRY_MODES.ALL), limiter:instantLimiter});
+    assert.match(await (await wrapped(endpoint,{method:'POST',body:'{"stream":true}'})).text(), /ok/);
+    assert.equal(original.calls.length, 2);
 });
