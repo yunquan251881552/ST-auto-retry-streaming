@@ -33,13 +33,13 @@ SillyTavern 前端拓展。它只处理聊天补全生成请求：
 在 SillyTavern 的“扩展”面板中点击“安装扩展”，输入以下 Git URL：
 
 ```text
-复制本仓库 Code → HTTPS 中的地址
+https://github.com/yunquan251881552/ST-auto-retry-streaming
 ```
 
-也可以将整个 `auto-retry` 文件夹放到：
+也可以将整个 `ST-auto-retry-streaming` 文件夹放到：
 
 ```text
-SillyTavern/public/scripts/extensions/third-party/auto-retry
+SillyTavern/public/scripts/extensions/third-party/ST-auto-retry-streaming
 ```
 
 重启 SillyTavern，然后在“扩展”设置中展开“自动重试”。
