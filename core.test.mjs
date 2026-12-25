@@ -54,8 +54,8 @@ function settings(mode, changes = {}) {
 test('defaults and invalid persisted settings normalize safely', () => {
     assert.deepEqual(createDefaultSettings(), {
         mode: RETRY_MODES.DISABLED,
-        maxRetryRpm: 5,
-        maxRetries: 5,
+        maxRetryRpm: 60,
+        maxRetries: 100,
     });
     assert.deepEqual(normalizeSettings({ mode: 'bad', maxRetryRpm: 0, maxRetries: 'x' }), createDefaultSettings());
     assert.deepEqual(normalizeSettings({ mode: RETRY_MODES.ALL, maxRetryRpm: '12', maxRetries: 3.9 }), {

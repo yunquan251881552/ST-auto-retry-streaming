@@ -35,8 +35,8 @@ function normalizePositiveInteger(value, fallback) {
 export function createDefaultSettings() {
     return {
         mode: RETRY_MODES.DISABLED,
-        maxRetryRpm: 5,
-        maxRetries: 5,
+        maxRetryRpm: 60,
+        maxRetries: 100,
     };
 }
 
